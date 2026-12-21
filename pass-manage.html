@@ -165,7 +165,7 @@
 
     <!-- ตารางสถานะอะไหล่ตามระยะ (Snap -15% / +20%) -->
     <div class="card">
-      <div class="card-title">🔧 สถานะอะไหล่ตามระยะ (Snap -15% / +20%)</div>
+      <div class="card-title">🔧 สถานะอะไหล่ตามระยะ</div>
       <div class="card-sub">คำนวณอัตโนมัติจากประวัติซ่อมบำรุงจริงในแอป Car Tracker</div>
       <div id="partsContainer" class="parts-list">
         <div style="color:var(--muted); font-size:13px;">กำลังคำนวณ...</div>
@@ -250,7 +250,7 @@
               <div class="part-meta">${hist} → เป้าถัดไป ${p.nextDueKm.toLocaleString()} กม.</div>
             </div>
             <div class="part-rem" style="color:${color}">
-              ${p.remainingKm <= 0 ? 'ครบกำหนด!' : 'อีก ' + p.remainingKm.toLocaleString() + ' กม.'}
+              ${p.remainingKm < 0 ? 'เกินกำหนด ' + (-p.remainingKm).toLocaleString() + ' กม.' : p.remainingKm === 0 ? 'ครบกำหนด!' : 'อีก ' + p.remainingKm.toLocaleString() + ' กม.'}
             </div>
           </div>
         `;

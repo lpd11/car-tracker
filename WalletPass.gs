@@ -452,7 +452,7 @@ function computeCarPassStatus(carId) {
     primaryShortLabel: primaryShortLabel,
     nextMaintFrontText: primaryNextKm > 0
       ? (primaryRemainingKm <= 0
-          ? `${primaryShortLabel}: ครบ! (${formatNumberCommas(primaryNextKm)})`
+          ? `${primaryShortLabel}: ${carKmStatusText(primaryRemainingKm)}`
           : `${primaryShortLabel}: อีก ${formatNumberCommas(primaryRemainingKm)} กม.`)
       : '-',
     taxDisplay: taxDisplay,
@@ -591,6 +591,20 @@ function ensureCarGenericClass(classId) {
             }
           }
         ]
+      },
+      // หลังบัตร: ระบุรายการเอง เพื่อไม่ให้ 4 ช่องหน้าบัตร (ไมล์/เช็กระยะ/ภาษี/ประกัน) แสดงซ้ำ
+      // เพิ่ม textModule/ลิงก์ใหม่ใน buildCarGenericObject ต้องมาเพิ่มที่นี่ด้วย ไม่งั้นจะไม่ขึ้นบนบัตร
+      detailsTemplateOverride: {
+        detailsItemInfos: [
+          'object.messages[0]',
+          "object.textModulesData['parts_schedule']",
+          "object.textModulesData['ins_tax_detail']",
+          "object.textModulesData['recent_maint']",
+          "object.textModulesData['recent_fuel']",
+          "object.linksModuleData.uris['call_ins']",
+          "object.linksModuleData.uris['snooze_link']",
+          "object.linksModuleData.uris['open_app']"
+        ].map(path => ({ item: { firstValue: { fields: [{ fieldPath: path }] } } }))
       }
     }
   };
@@ -621,7 +635,7 @@ function buildCarGenericObject(carId) {
   // 1. ตารางสถานะอะไหล่แต่ละชิ้น (Smart Snap -15% / +20%)
   const partLines = status.trackedParts.map(p => {
     const remStr = p.remainingKm <= 0
-      ? `⚠️ ครบกำหนดแล้ว! (เป้า ${formatNumberCommas(p.nextDueKm)} กม.)`
+      ? `⚠️ ${carKmStatusText(p.remainingKm)} (ครบที่ ${formatNumberCommas(p.nextDueKm)} กม.)`
       : `เหลือ ${formatNumberCommas(p.remainingKm)} กม. (ครบที่ ${formatNumberCommas(p.nextDueKm)} กม.)`;
     const histStr = p.hasHistory
       ? `ทำล่าสุด ${formatNumberCommas(p.lastKm)} กม. (${p.lastDateThai})`
@@ -760,7 +774,7 @@ function buildCarGenericObject(carId) {
       },
       {
         id: 'parts_schedule',
-        header: '🔧 กำหนดเปลี่ยนอะไหล่ตามระยะ (Snap -15%/+20%)',
+        header: '🔧 กำหนดเปลี่ยนอะไหล่ตามระยะ',
         body: partsBody
       },
       {
@@ -790,18 +804,24 @@ function buildCarGenericObject(carId) {
 /**
  * ซิงก์บัตรรถยนต์คันที่ระบุขึ้น Google Wallet และตรวจเงื่อนไขแจ้งเตือน
  */
-function syncCarWalletPass(carId) {
+function syncCarWalletPass(carId, clearMessages) {
   const { sa } = getCarWalletCredentials();
   const { classId, objectId, objectPayload, status } = buildCarGenericObject(carId);
   ensureCarGenericClass(classId);
+  let messageCount = 0;
 
   const getRes = callCarWalletApi('GET', `/genericObject/${encodeURIComponent(objectId)}`);
   if (getRes.code === 404) {
     const postRes = callCarWalletApi('POST', '/genericObject', objectPayload);
     if (postRes.code >= 300) throw new Error('สร้าง GenericObject ไม่สำเร็จ: ' + postRes.raw);
   } else if (getRes.code === 200) {
+    // เก็บบนบัตรเฉพาะข้อความแจ้งเตือนล่าสุดของระบบปัจจุบัน (id ขึ้นต้น CAR_MSG_PREFIX) ที่เหลือล้างทิ้ง
+    const oldMessages = (getRes.data && getRes.data.messages) || [];
+    const keep = clearMessages ? [] : oldMessages.filter(m => String(m.id || '').indexOf(CAR_MSG_PREFIX) === 0).slice(-1);
+    if (keep.length !== oldMessages.length) objectPayload.messages = keep;
     const patchRes = callCarWalletApi('PATCH', `/genericObject/${encodeURIComponent(objectId)}`, objectPayload);
     if (patchRes.code >= 300) throw new Error('อัปเดต GenericObject ไม่สำเร็จ: ' + patchRes.raw);
+    messageCount = ((patchRes.data && patchRes.data.messages) || []).length;
   } else {
     throw new Error('ตรวจสอบ GenericObject ไม่สำเร็จ: ' + getRes.raw);
   }
@@ -818,7 +838,7 @@ function syncCarWalletPass(carId) {
   };
   const saveUrl = `https://pay.google.com/gp/v/save/${carSignJwtRs256(claims, sa.private_key)}`;
 
-  return { classId, objectId, saveUrl, status };
+  return { classId, objectId, saveUrl, status, messageCount };
 }
 
 /**
@@ -847,6 +867,65 @@ function sendCarWalletNotification(carId, headerText, bodyText, msgId) {
   return callCarWalletApi('POST', `/genericObject/${encodeURIComponent(objectId)}/addMessage`, payload);
 }
 
+// ==========================================
+// แจ้งเตือนแบบเป็นขั้น: ขั้นละครั้งเดียวต่อรอบ (ไม่เตือนซ้ำทุกวัน)
+//   ระยะ : 1 = เหลือ <= 500 กม. · 2 = เหลือ <= 100 กม. · 3 = ครบ · 4+ = เกินเพิ่มทุก 500 กม.
+//   วันที่: 1 = เหลือ <= 30 วัน · 2 = เหลือ <= 7 วัน · 3 = ครบ · 4+ = เกินเพิ่มทุก 7 วัน
+// ขั้นที่เตือนไปแล้วเก็บเป็น JSON ใน car_pass_config.last_notified_key เช่น {"oil":{"due":98000,"stage":2}}
+// ==========================================
+const CAR_MSG_PREFIX = 'stage_';
+
+function carAlertStage(remaining, near, urgent, overdueStep) {
+  if (remaining > near) return 0;
+  if (remaining > urgent) return 1;
+  if (remaining > 0) return 2;
+  return 3 + Math.floor(-remaining / overdueStep);
+}
+
+function carKmStatusText(remainingKm) {
+  if (remainingKm > 0) return `อีก ${formatNumberCommas(remainingKm)} กม.`;
+  if (remainingKm === 0) return 'ครบกำหนดแล้ว';
+  return `เกินกำหนด ${formatNumberCommas(-remainingKm)} กม.`;
+}
+
+function carDayStatusText(remainingDays) {
+  if (remainingDays > 0) return `อีก ${remainingDays} วัน`;
+  if (remainingDays === 0) return 'ครบกำหนดวันนี้';
+  return `เกินกำหนด ${-remainingDays} วัน`;
+}
+
+/** รายการที่เข้าเขตแจ้งเตือนทั้งหมดในตอนนี้ */
+function getCarAlertItems(st) {
+  const items = st.trackedParts.map(p => ({
+    id: p.id,
+    due: p.nextDueKm,
+    stage: carAlertStage(p.remainingKm, 500, 100, 500),
+    text: `${p.name}: ${carKmStatusText(p.remainingKm)} (ครบที่ ${formatNumberCommas(p.nextDueKm)} กม.)`
+  }));
+  [
+    { id: 'tax', name: 'ภาษี & พ.ร.บ.', due: st.config.tax_expire_date, days: st.taxRemainingDays },
+    { id: 'ins', name: 'ประกันภัยรถยนต์', due: st.config.ins_expire_date, days: st.insRemainingDays }
+  ].forEach(d => {
+    if (d.days === null) return;
+    items.push({
+      id: d.id,
+      due: d.due,
+      stage: carAlertStage(d.days, 30, 7, 7),
+      text: `${d.name}: ${carDayStatusText(d.days)} (${formatCarThaiDateShort(d.due)})`
+    });
+  });
+  return items.filter(i => i.stage > 0);
+}
+
+function parseCarAlertState(raw) {
+  try {
+    const obj = JSON.parse(raw);
+    return obj && typeof obj === 'object' ? obj : {};
+  } catch (e) {
+    return {}; // ว่าง หรือเป็น key รูปแบบเก่า
+  }
+}
+
 /**
  * ตรวจสอบเงื่อนไขแจ้งเตือนของรถ (รองรับการเลื่อนเตือน Snooze)
  */
@@ -861,49 +940,36 @@ function checkAndNotifyCarPass(carId) {
     return { notified: false, reason: 'snoozed_until_' + cfg.snooze_until };
   }
 
-  const alerts = [];
-
-  // 1. เช็กระยะอะไหล่ตามไมล์ (เตือนเมื่อเหลือ <= 500 กม.)
-  st.trackedParts.forEach(p => {
-    if (p.remainingKm <= 500) {
-      alerts.push(`${p.name} (เหลือ ${formatNumberCommas(p.remainingKm)} กม. · ครบที่ ${formatNumberCommas(p.nextDueKm)} กม.)`);
-    }
+  const items = getCarAlertItems(st);
+  const prev = parseCarAlertState(cfg.last_notified_key);
+  // เตือนเฉพาะเมื่อมีรายการขยับไปขั้นใหม่ หรือเป็นรอบใหม่ (due เปลี่ยน)
+  const isNew = items.some(i => {
+    const p = prev[i.id];
+    return !p || String(p.due) !== String(i.due) || i.stage > Number(p.stage);
   });
 
-  // 2. เช็กภาษี & พ.ร.บ. (เตือนเมื่อเหลือ <= 30 วัน)
-  if (st.taxRemainingDays !== null && (st.taxRemainingDays === 30 || st.taxRemainingDays === 7 || st.taxRemainingDays <= 0 || cfg.snooze_until === today)) {
-    if (st.taxRemainingDays <= 30) {
-      alerts.push(`ภาษี & พ.ร.บ. ครบกำหนด ${formatCarThaiDateShort(cfg.tax_expire_date)} (อีก ${st.taxRemainingDays} วัน)`);
-    }
+  // จำขั้นปัจจุบันเสมอ: รายการที่ทำแล้วหลุดออกไปเอง และถ้าแก้ไมล์ที่กรอกผิดให้ลดลง ขั้นก็ลดตาม
+  const next = {};
+  items.forEach(i => { next[i.id] = { due: i.due, stage: i.stage }; });
+
+  if (isNew) {
+    syncCarWalletPass(carId, true); // ล้างข้อความก่อนหน้า ให้เหลืออันล่าสุดอันเดียว
+    const header = `🔔 แจ้งเตือนรถ ${st.meta.plate} (${st.meta.name})`;
+    const res = sendCarWalletNotification(carId, header, items.map(i => i.text).join('\n'), CAR_MSG_PREFIX + carId + '_' + Date.now());
+    // ส่งไม่สำเร็จ = ไม่จำขั้น เพื่อให้รอบถัดไปลองใหม่
+    if (res.code >= 300) throw new Error('ส่งแจ้งเตือนไม่สำเร็จ: ' + res.raw);
+  } else if (items.length === 0 && syncRes.messageCount > 0) {
+    syncCarWalletPass(carId, true); // ไม่มีอะไรค้างแล้ว เอาข้อความเก่าออก
   }
 
-  // 3. เช็กประกันภัย (เตือนเมื่อเหลือ <= 30 วัน)
-  if (st.insRemainingDays !== null && (st.insRemainingDays === 30 || st.insRemainingDays === 7 || st.insRemainingDays <= 0 || cfg.snooze_until === today)) {
-    if (st.insRemainingDays <= 30) {
-      alerts.push(`ประกันภัยรถยนต์ ครบกำหนด ${formatCarThaiDateShort(cfg.ins_expire_date)} (อีก ${st.insRemainingDays} วัน)`);
-    }
+  const nextKey = items.length ? JSON.stringify(next) : '';
+  if (nextKey !== cfg.last_notified_key || cfg.snooze_until) {
+    updateCarPassConfig(carId, { snooze_until: '', last_notified_key: nextKey });
   }
 
-  if (alerts.length === 0) {
-    return { notified: false, reason: 'no_due_items' };
-  }
-
-  const alertKey = `${today}_${alerts.join('|')}`;
-  if (cfg.last_notified_key === alertKey) {
-    return { notified: false, reason: 'already_notified_today' };
-  }
-
-  const header = `🔔 แจ้งเตือนรถ ${st.meta.plate} (${st.meta.name})`;
-  const body = alerts.join('\n') + '\n(กดลิงก์หลังบัตรเพื่อเลื่อนการแจ้งเตือนได้)';
-  sendCarWalletNotification(carId, header, body, 'alert_' + carId + '_' + Date.now());
-
-  // เคลียร์ snooze_until ที่ถึงกำหนดแล้ว และบันทึก last_notified_key กันส่งซ้ำในวันเดียวกัน
-  updateCarPassConfig(carId, {
-    snooze_until: cfg.snooze_until && today >= cfg.snooze_until ? '' : cfg.snooze_until,
-    last_notified_key: alertKey
-  });
-
-  return { notified: true, alerts: alerts };
+  return isNew
+    ? { notified: true, alerts: items.map(i => i.text) }
+    : { notified: false, reason: items.length ? 'already_notified_this_stage' : 'no_due_items' };
 }
 
 /**

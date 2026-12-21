@@ -164,3 +164,11 @@ Session เดียวปรับใหญ่จาก LINE LIFF → PWA web a
 7. เพิ่ม PWA meta tags (`apple-mobile-web-app-capable` ฯลฯ) ให้ install ได้ดีขึ้นบน iPhone
 8. พิจารณาย้าย backend ไป Supabase/Firebase (เร็วกว่า ไม่มี cold start) แต่ตัดสินใจไม่ย้าย — เก็บ Google Sheets + Apps Script ไว้เหมือนเดิม เพราะ persistent cache ช่วยพอแล้วสำหรับการใช้งานจริง (ครอบครัว 2 คน, ใช้ไม่บ่อย) และไม่อยากแลกกับการเปิด data สาธารณะ (ไม่มี auth) ที่มากับ BaaS แบบเรียกตรงจาก client
 9. Deploy ขึ้น GitHub Pages สำเร็จ (มี deploy รอบแรกล้มแบบ transient "Deployment failed, try again later" — re-trigger ด้วย empty commit แล้วผ่าน ไม่ใช่ปัญหาโค้ด)
+
+## 21 ธ.ค. 2026 — แจ้งเตือนบัตร Wallet แบบเป็นขั้น
+- เตือนขั้นละครั้งต่อรอบ: เหลือ 500 / 100 กม. / ครบ / เกินทุก 500 กม.; ภาษี-ประกัน 30 / 7 วัน / ครบ / เกินทุก 7 วัน (`checkAndNotifyCarPass`)
+- `car_pass_config.last_notified_key` เก็บ JSON ขั้นที่เตือนแล้ว เช่น `{"oil":{"due":98000,"stage":2}}`
+- บัตรเก็บข้อความล่าสุดอันเดียว (id ขึ้นต้น `stage_`); sync จะล้างข้อความอื่น
+- หลังบัตรใช้ `detailsTemplateOverride` ใน `ensureCarGenericClass`: เพิ่ม textModule/ลิงก์ใหม่ต้องเพิ่ม path ที่นั่นด้วย ไม่งั้นไม่ขึ้น
+- POST `checkCarPass` = ตรวจ+เตือนทันที (ไม่เตือนซ้ำขั้นเดิม)
+- deploy หลังบ้าน: `clasp push -f` แล้ว `clasp deploy -i <deployment id ใน js/api.js>`

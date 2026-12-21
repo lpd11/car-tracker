@@ -53,7 +53,8 @@ function doGet(e) {
           success: true,
           data: {
             status: syncInfo.status,
-            saveUrl: syncInfo.saveUrl
+            saveUrl: syncInfo.saveUrl,
+            messageCount: syncInfo.messageCount
           }
         };
         break;
@@ -108,6 +109,9 @@ function doPost(e) {
         break;
       case 'snoozeCarPass':
         result = { success: true, data: snoozeCarPassAlert(postData.carId || '1', postData.daysOrDate) };
+        break;
+      case 'checkCarPass': // ตรวจ+เตือนทันที (ขั้นที่เตือนแล้วจะไม่เตือนซ้ำ)
+        result = { success: true, data: checkAndNotifyCarPass(postData.carId || '1') };
         break;
       case 'syncAllCarPasses':
         try { installDailyCarPassTrigger(); } catch (e) {}
