@@ -21,7 +21,7 @@ const CAR_META = {
     heroUrl: CAR_APP_BASE_URL + '/Files/hero-almera.png?v=2',
     oilIntervalKm: 7000,
     airFilterIntervalKm: 35000,
-    tireRotateIntervalKm: 14000
+    tireRotateIntervalKm: 10000
   },
   '2': {
     id: '2',

@@ -173,3 +173,4 @@ Session เดียวปรับใหญ่จาก LINE LIFF → PWA web a
 - POST `checkCarPass` = ตรวจ+เตือนทันที (ไม่เตือนซ้ำขั้นเดิม)
 - deploy หลังบ้าน: `clasp push -f` แล้ว `clasp deploy -i <deployment id ใน js/api.js>`
 - รอบตรวจรายวันย้ายเป็น 08:00 น.; หลัง clasp deploy เวอร์ชันเก่ายังตอบอยู่ได้ราว 1-2 นาที ถ้าสั่ง `syncAllCarPasses` ให้ดูว่ามี `trigger` ในคำตอบ
+- รอบสลับยาง Almera เปลี่ยนจาก 14,000 เป็น 10,000 กม. (21 ธ.ค. 2026)
