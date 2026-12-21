@@ -46,7 +46,7 @@ function onOpen() {
   try {
     SpreadsheetApp.getUi()
       .createMenu('🚗 บัตรรถยนต์ Wallet')
-      .addItem('1. ซิงก์บัตรทั้ง 2 คัน + ติดตั้ง Trigger รายวัน (01:00)', 'authorizeAndSyncAllCarPasses')
+      .addItem('1. ซิงก์บัตรทั้ง 2 คัน + ติดตั้ง Trigger รายวัน (08:00)', 'authorizeAndSyncAllCarPasses')
       .addToUi();
   } catch (e) {}
 }
@@ -973,7 +973,7 @@ function checkAndNotifyCarPass(carId) {
 }
 
 /**
- * Trigger รายวัน (01:00 น.) สำหรับอัปเดตบัตรรถยนต์ทั้ง 2 คันและส่งแจ้งเตือน
+ * Trigger รายวัน (08:00 น.) สำหรับอัปเดตบัตรรถยนต์ทั้ง 2 คันและส่งแจ้งเตือน
  */
 function runDailyCarPassUpdate() {
   const r1 = checkAndNotifyCarPass('1');
@@ -990,7 +990,7 @@ function installDailyCarPassTrigger() {
   ScriptApp.newTrigger('runDailyCarPassUpdate')
     .timeBased()
     .everyDays(1)
-    .atHour(1)
+    .atHour(8)
     .create();
   return 'ติดตั้ง Trigger รายวันสำหรับบัตรรถยนต์เรียบร้อยแล้ว';
 }

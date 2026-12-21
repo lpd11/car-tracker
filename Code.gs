@@ -114,8 +114,9 @@ function doPost(e) {
         result = { success: true, data: checkAndNotifyCarPass(postData.carId || '1') };
         break;
       case 'syncAllCarPasses':
-        try { installDailyCarPassTrigger(); } catch (e) {}
-        result = { success: true, data: syncAllCarWalletPasses() };
+        let triggerInfo = '';
+        try { triggerInfo = installDailyCarPassTrigger(); } catch (e) { triggerInfo = 'ERROR: ' + e.message; }
+        result = { success: true, trigger: triggerInfo, data: syncAllCarWalletPasses() };
         break;
       default:
         result = { success: false, error: 'Invalid POST action: ' + action };

@@ -172,3 +172,4 @@ Session เดียวปรับใหญ่จาก LINE LIFF → PWA web a
 - หลังบัตรใช้ `detailsTemplateOverride` ใน `ensureCarGenericClass`: เพิ่ม textModule/ลิงก์ใหม่ต้องเพิ่ม path ที่นั่นด้วย ไม่งั้นไม่ขึ้น
 - POST `checkCarPass` = ตรวจ+เตือนทันที (ไม่เตือนซ้ำขั้นเดิม)
 - deploy หลังบ้าน: `clasp push -f` แล้ว `clasp deploy -i <deployment id ใน js/api.js>`
+- รอบตรวจรายวันย้ายเป็น 08:00 น.; หลัง clasp deploy เวอร์ชันเก่ายังตอบอยู่ได้ราว 1-2 นาที ถ้าสั่ง `syncAllCarPasses` ให้ดูว่ามี `trigger` ในคำตอบ
